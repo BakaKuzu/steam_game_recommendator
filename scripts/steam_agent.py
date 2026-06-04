@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
@@ -17,20 +18,8 @@ from scripts.steam_recommender import fetch_steam_reviews, fetch_steam_user_prof
 load_dotenv(override=True)
 
 
-def _configure_langsmith_env() -> None:
-    if os.getenv("LANGSMITH_TRACING") and not os.getenv("LANGCHAIN_TRACING_V2"):
-        os.environ["LANGCHAIN_TRACING_V2"] = os.getenv("LANGSMITH_TRACING", "true")
-    if os.getenv("LANGSMITH_ENDPOINT") and not os.getenv("LANGCHAIN_ENDPOINT"):
-        os.environ["LANGCHAIN_ENDPOINT"] = os.getenv("LANGSMITH_ENDPOINT", "")
-    if os.getenv("LANGSMITH_API_KEY") and not os.getenv("LANGCHAIN_API_KEY"):
-        os.environ["LANGCHAIN_API_KEY"] = os.getenv("LANGSMITH_API_KEY", "")
-    if os.getenv("LANGSMITH_PROJECT") and not os.getenv("LANGCHAIN_PROJECT"):
-        os.environ["LANGCHAIN_PROJECT"] = os.getenv("LANGSMITH_PROJECT", "")
-
-
-_configure_langsmith_env()
-
-SYSTEM_PROMPT = """You are a Steam game recommender and review assistant.
+def _load_system_prompt() -> str:
+    default_prompt = """You are a Steam game recommender and review assistant.
 
 You are being used through Discord as a chat interface.
 
@@ -56,6 +45,45 @@ Guidelines:
 - Use the Steam profile recommendation tool only when the user provides a Steam ID or explicitly asks for profile-based suggestions.
 - If the user asks for reviews only, answer with a short review summary and no extra filler.
 """
+
+    agents_path = Path(__file__).resolve().parents[1] / "AGENTS.md"
+    if not agents_path.exists():
+        return default_prompt
+
+    lines = agents_path.read_text(encoding="utf-8").splitlines()
+    start_index = None
+    for index, line in enumerate(lines):
+        if line.strip() == "## Steam Chat Prompt":
+            start_index = index + 1
+            break
+
+    if start_index is None:
+        return default_prompt
+
+    prompt_lines: list[str] = []
+    for line in lines[start_index:]:
+        if line.startswith("## "):
+            break
+        prompt_lines.append(line)
+
+    prompt = "\n".join(prompt_lines).strip()
+    return prompt or default_prompt
+
+
+def _configure_langsmith_env() -> None:
+    if os.getenv("LANGSMITH_TRACING") and not os.getenv("LANGCHAIN_TRACING_V2"):
+        os.environ["LANGCHAIN_TRACING_V2"] = os.getenv("LANGSMITH_TRACING", "true")
+    if os.getenv("LANGSMITH_ENDPOINT") and not os.getenv("LANGCHAIN_ENDPOINT"):
+        os.environ["LANGCHAIN_ENDPOINT"] = os.getenv("LANGSMITH_ENDPOINT", "")
+    if os.getenv("LANGSMITH_API_KEY") and not os.getenv("LANGCHAIN_API_KEY"):
+        os.environ["LANGCHAIN_API_KEY"] = os.getenv("LANGSMITH_API_KEY", "")
+    if os.getenv("LANGSMITH_PROJECT") and not os.getenv("LANGCHAIN_PROJECT"):
+        os.environ["LANGCHAIN_PROJECT"] = os.getenv("LANGSMITH_PROJECT", "")
+
+
+_configure_langsmith_env()
+
+SYSTEM_PROMPT = _load_system_prompt()
 
 
 def _client() -> tuple[ChatOpenAI, str]:
